@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conduit — Path Puzzle</title>
+<style>
+  :root {
+    --paper: #f4f1ea;
+    --card: #fbf9f5;
+    --ink: #1c1b18;
+    --ink-soft: #6e6a61;
+    --rule: #d8d2c5;
+    --board-bg: #ebe6dc;
+    --tile: #f7f4ed;
+    --tile-hover: #efeae0;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    user-select: none;
+    touch-action: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    background: var(--card);
+    border: 1.5px solid var(--ink);
+    box-shadow: 5px 5px 0 var(--ink);
+    width: 100%;
+    max-width: 420px;
+    padding: 24px;
+  }
+
+  .masthead {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1.5px solid var(--ink);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+
+  .masthead h1 {
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .masthead .edition {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--ink-soft);
+  }
+
+  .rules {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+    line-height: 1.4;
+    margin-bottom: 16px;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  select, button {
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--card);
+    border: 1.5px solid var(--ink);
+    padding: 7px 10px;
+    cursor: pointer;
+    border-radius: 0;
+    transition: background-color 0.1s ease, transform 0.05s ease;
+  }
+
+  select:hover, button:hover {
+    background: var(--board-bg);
+  }
+
+  button:active {
+    transform: translate(1px, 1px);
+  }
+
+  button.solid {
+    background: var(--ink);
+    color: var(--card);
+  }
+
+  button.solid:hover {
+    background: #33312c;
+  }
+
+  .readout {
+    display: flex;
+    justify-content: space-between;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.8rem;
+    padding: 8px 10px;
+    background: var(--board-bg);
+    border: 1px solid var(--rule);
+    margin-bottom: 16px;
+  }
+
+  .readout span b {
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .board-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: var(--board-bg);
+    border: 1.5px solid var(--ink);
+    padding: 6px;
+    margin-bottom: 14px;
+  }
+
+  .grid {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    gap: 3px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .cell {
+    background: var(--tile);
+    border: 1px solid var(--rule);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+  }
+
+  .cell:hover {
+    background: var(--tile-hover);
+  }
+
+  .node {
+    width: 54%;
+    height: 54%;
+    border-radius: 50%;
+    border: 2px solid var(--ink);
+    z-index: 4;
+    position: relative;
+    transition: transform 0.12s ease;
+  }
+
+  .node.done::after {
+    content: "";
+    position: absolute;
+    inset: 28%;
+    border-radius: 50%;
+    background: var(--card);
+  }
+
+  svg.tracks {
+    position: absolute;
+    inset: 6px;
+    width: calc(100% - 12px);
+    height: calc(100% - 12px);
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .status-line {
+    min-height: 22px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .status-line .tag {
+    background: #1f6f50;
+    color: #fff;
+    padding: 2px 7px;
+    font-size: 0.74rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .status-line .tag.warn {
+    background: #b45309;
+  }
+</style>
+</head>
+<body>
+  <main class="sheet">
+    <header class="masthead">
+      <h1>Conduit</h1>
+      <span class="edition">GRID LOGIC</span>
+    </header>
+
+    <p class="rules">Link matching nodes with continuous paths. Every square on the board must be filled.</p>
+
+    <div class="controls">
+      <select id="levelSelect" aria-label="Puzzle Stage"></select>
+      <button id="hintBtn" type="button">Hint</button>
+      <button id="resetBtn" type="button">Clear</button>
+      <button id="nextBtn" class="solid" type="button">Next</button>
+    </div>
+
+    <div class="readout">
+      <span>LINKS: <b id="connStat">0/0</b></span>
+      <span>COVERAGE: <b id="fillStat">0%</b></span>
+      <span>MOVES: <b id="moveStat">0</b></span>
+    </div>
+
+    <div class="board-frame">
+      <svg class="tracks" id="trackSvg"></svg>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="status-line" id="statusLine" aria-live="polite"></div>
+  </main>
+
+<script>
+(function() {
+  // Muted, print-inspired editorial palette
+  const PALETTE = {
+    R: "#c84b31", // Terracotta
+    B: "#2d6a9f", // Cobalt
+    G: "#387654", // Forest
+    Y: "#d49b27", // Ochre
+    P: "#7a5195"  // Plum
+  };
+
+  const LEVELS = [{"name": "01 \u2014 Warm Up (5\u00d75)", "size": 5, "pairs": [["R", 0, 0, 4, 1], ["G", 0, 1, 4, 2], ["B", 0, 2, 4, 3], ["Y", 0, 4, 4, 4]], "solution": {"R": [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [4, 1]], "G": [[0, 1], [1, 1], [2, 1], [3, 1], [3, 2], [4, 2]], "B": [[0, 2], [0, 3], [1, 3], [1, 2], [2, 2], [2, 3], [3, 3], [4, 3]], "Y": [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]]}}, {"name": "02 \u2014 Switchbacks (5\u00d75)", "size": 5, "pairs": [["R", 0, 0, 2, 0], ["B", 0, 3, 2, 4], ["G", 2, 1, 4, 1], ["Y", 3, 3, 4, 2]], "solution": {"R": [[0, 0], [0, 1], [0, 2], [1, 2], [1, 1], [1, 0], [2, 0]], "B": [[0, 3], [0, 4], [1, 4], [1, 3], [2, 3], [2, 4]], "G": [[2, 1], [2, 2], [3, 2], [3, 1], [3, 0], [4, 0], [4, 1]], "Y": [[3, 3], [3, 4], [4, 4], [4, 3], [4, 2]]}}, {"name": "03 \u2014 Perimeter (5\u00d75)", "size": 5, "pairs": [["R", 0, 0, 4, 4], ["B", 1, 0, 4, 3], ["G", 1, 1, 3, 3], ["Y", 2, 1, 2, 2]], "solution": {"R": [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4]], "B": [[1, 0], [2, 0], [3, 0], [4, 0], [4, 1], [4, 2], [4, 3]], "G": [[1, 1], [1, 2], [1, 3], [2, 3], [3, 3]], "Y": [[2, 1], [3, 1], [3, 2], [2, 2]]}}, {"name": "04 \u2014 Parallel (6\u00d76)", "size": 6, "pairs": [["R", 0, 0, 4, 1], ["B", 0, 1, 5, 2], ["G", 0, 2, 5, 3], ["Y", 0, 4, 5, 4], ["P", 0, 5, 5, 5]], "solution": {"R": [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [5, 1], [4, 1]], "B": [[0, 1], [1, 1], [2, 1], [3, 1], [3, 2], [4, 2], [5, 2]], "G": [[0, 2], [0, 3], [1, 3], [1, 2], [2, 2], [2, 3], [3, 3], [4, 3], [5, 3]], "Y": [[0, 4], [1, 4], [2, 4], [3, 4], [4, 4], [5, 4]], "P": [[0, 5], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5]]}}, {"name": "05 \u2014 Interlock (6\u00d76)", "size": 6, "pairs": [["R", 0, 0, 2, 1], ["B", 0, 3, 2, 3], ["G", 2, 2, 4, 1], ["Y", 2, 4, 5, 2], ["P", 4, 4, 5, 3]], "solution": {"R": [[0, 0], [0, 1], [0, 2], [1, 2], [1, 1], [1, 0], [2, 0], [2, 1]], "B": [[0, 3], [0, 4], [0, 5], [1, 5], [1, 4], [1, 3], [2, 3]], "G": [[2, 2], [3, 2], [3, 1], [3, 0], [4, 0], [5, 0], [5, 1], [4, 1]], "Y": [[2, 4], [2, 5], [3, 5], [3, 4], [3, 3], [4, 3], [4, 2], [5, 2]], "P": [[4, 4], [4, 5], [5, 5], [5, 4], [5, 3]]}}, {"name": "06 \u2014 Spiral Core (6\u00d76)", "size": 6, "pairs": [["R", 0, 0, 5, 5], ["B", 1, 0, 5, 4], ["G", 1, 1, 4, 4], ["Y", 2, 1, 4, 3], ["P", 2, 2, 3, 2]], "solution": {"R": [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5]], "B": [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [5, 1], [5, 2], [5, 3], [5, 4]], "G": [[1, 1], [1, 2], [1, 3], [1, 4], [2, 4], [3, 4], [4, 4]], "Y": [[2, 1], [3, 1], [4, 1], [4, 2], [4, 3]], "P": [[2, 2], [2, 3], [3, 3], [3, 2]]}}];
+
+  let levelIdx = 0;
+  let size = 5;
+  let endpoints = {};
+  let paths = {};
+  let activeColor = null;
+  let dragging = false;
+  let solved = false;
+  let moves = 0;
+
+  const gridEl = document.getElementById("grid");
+  const trackSvg = document.getElementById("trackSvg");
+  const levelSelect = document.getElementById("levelSelect");
+  const connStat = document.getElementById("connStat");
+  const fillStat = document.getElementById("fillStat");
+  const moveStat = document.getElementById("moveStat");
+  const statusLine = document.getElementById("statusLine");
+
+  LEVELS.forEach((lvl, idx) => {
+    const opt = document.createElement("option");
+    opt.value = idx;
+    opt.textContent = lvl.name;
+    levelSelect.appendChild(opt);
+  });
+
+  function key(r, c) {
+    return `${r},${c}`;
+  }
+
+  function isAdjacent(a, b) {
+    return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
+  }
+
+  function isPathComplete(color) {
+    const p = paths[color];
+    if (!p || p.length < 2) return false;
+    const first = key(p[0][0], p[0][1]);
+    const last = key(p[p.length - 1][0], p[p.length - 1][1]);
+    return endpoints[first] === color && endpoints[last] === color && first !== last;
+  }
+
+  function isPathExactSolution(color) {
+    const p = paths[color];
+    const sol = LEVELS[levelIdx].solution[color];
+    if (!p || p.length !== sol.length) return false;
+    const fwd = p.every((pt, i) => pt[0] === sol[i][0] && pt[1] === sol[i][1]);
+    const rev = p.every((pt, i) => pt[0] === sol[sol.length - 1 - i][0] && pt[1] === sol[sol.length - 1 - i][1]);
+    return fwd || rev;
+  }
+
+  function initLevel(idx) {
+    levelIdx = idx;
+    levelSelect.value = idx;
+    const lvl = LEVELS[idx];
+    size = lvl.size;
+    endpoints = {};
+    paths = {};
+    activeColor = null;
+    dragging = false;
+    solved = false;
+    moves = 0;
+    statusLine.innerHTML = "";
+
+    lvl.pairs.forEach(([color, r1, c1, r2, c2]) => {
+      endpoints[key(r1, c1)] = color;
+      endpoints[key(r2, c2)] = color;
+      paths[color] = [];
+    });
+
+    buildGrid();
+    render();
+  }
+
+  function buildGrid() {
+    gridEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+    gridEl.style.gridTemplateRows = `repeat(${size}, 1fr)`;
+    gridEl.innerHTML = "";
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.dataset.r = r;
+        cell.dataset.c = c;
+
+        const color = endpoints[key(r, c)];
+        if (color) {
+          const node = document.createElement("div");
+          node.className = "node";
+          node.id = `node-${r}-${c}`;
+          node.style.backgroundColor = PALETTE[color];
+          cell.appendChild(node);
+        }
+
+        cell.addEventListener("pointerdown", e => onPointerDown(e, r, c));
+        gridEl.appendChild(cell);
+      }
+    }
+  }
+
+  function getOccupant(r, c) {
+    const k = key(r, c);
+    if (endpoints[k]) return { type: "endpoint", color: endpoints[k] };
+    for (const [color, path] of Object.entries(paths)) {
+      const idx = path.findIndex(pt => pt[0] === r && pt[1] === c);
+      if (idx !== -1) return { type: "path", color, idx };
+    }
+    return null;
+  }
+
+  function onPointerDown(e, r, c) {
+    e.preventDefault();
+    if (solved) return;
+    const occ = getOccupant(r, c);
+    if (!occ) return;
+
+    dragging = true;
+    activeColor = occ.color;
+
+    if (occ.type === "endpoint") {
+      if (paths[activeColor].length > 0) moves++;
+      paths[activeColor] = [[r, c]];
+    } else {
+      paths[activeColor] = paths[activeColor].slice(0, occ.idx + 1);
+    }
+
+    render();
+  }
+
+  function stepTo(r, c) {
+    if (!dragging || !activeColor || solved) return;
+    const path = paths[activeColor];
+    if (!path || path.length === 0) return;
+
+    const last = path[path.length - 1];
+    if (last[0] === r && last[1] === c) return;
+    if (!isAdjacent(last, [r, c])) return;
+
+    const backIdx = path.findIndex(pt => pt[0] === r && pt[1] === c);
+    if (backIdx !== -1) {
+      paths[activeColor] = path.slice(0, backIdx + 1);
+      render();
+      return;
+    }
+
+    if (isPathComplete(activeColor)) return;
+
+    const k = key(r, c);
+    if (endpoints[k]) {
+      if (endpoints[k] === activeColor) {
+        path.push([r, c]);
+        moves++;
+        dragging = false;
+        activeColor = null;
+        render();
+        evaluate();
+      }
+      return;
+    }
+
+    for (const [otherColor, otherPath] of Object.entries(paths)) {
+      if (otherColor === activeColor) continue;
+      const hitIdx = otherPath.findIndex(pt => pt[0] === r && pt[1] === c);
+      if (hitIdx !== -1) {
+        paths[otherColor] = otherPath.slice(0, hitIdx);
+      }
+    }
+
+    path.push([r, c]);
+    render();
+    evaluate();
+  }
+
+  window.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el) return;
+    const cell = el.closest(".cell");
+    if (cell) {
+      stepTo(parseInt(cell.dataset.r, 10), parseInt(cell.dataset.c, 10));
+    }
+  });
+
+  window.addEventListener("pointerup", () => {
+    if (dragging && activeColor && paths[activeColor] && paths[activeColor].length > 1) {
+      moves++;
+      moveStat.textContent = moves;
+    }
+    dragging = false;
+    activeColor = null;
+  });
+
+  function applyHint() {
+    if (solved) return;
+    const lvl = LEVELS[levelIdx];
+    const targetColor = Object.keys(lvl.solution).find(c => !isPathExactSolution(c));
+    if (!targetColor) return;
+
+    const solPath = lvl.solution[targetColor].map(pt => [...pt]);
+    const solSet = new Set(solPath.map(([r, c]) => key(r, c)));
+
+    for (const [otherColor, otherPath] of Object.entries(paths)) {
+      if (otherColor === targetColor) continue;
+      const cut = otherPath.findIndex(([r, c]) => solSet.has(key(r, c)));
+      if (cut !== -1) paths[otherColor] = otherPath.slice(0, cut);
+    }
+
+    paths[targetColor] = solPath;
+    moves++;
+    render();
+    evaluate();
+  }
+
+  function render() {
+    trackSvg.setAttribute("viewBox", `0 0 ${size * 100} ${size * 100}`);
+    trackSvg.innerHTML = "";
+
+    const total = Object.keys(paths).length;
+    let linked = 0;
+    const covered = new Set();
+
+    for (const [color, path] of Object.entries(paths)) {
+      if (isPathComplete(color)) linked++;
+      path.forEach(([r, c]) => covered.add(key(r, c)));
+
+      if (path.length >= 2) {
+        const pts = path.map(([r, c]) => `${c * 100 + 50},${r * 100 + 50}`).join(" ");
+
+        // Crisp dark outline underneath the colored track for a tactile, drafted look
+        const casing = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        casing.setAttribute("points", pts);
+        casing.setAttribute("fill", "none");
+        casing.setAttribute("stroke", "#1c1b18");
+        casing.setAttribute("stroke-width", "34");
+        casing.setAttribute("stroke-linecap", "round");
+        casing.setAttribute("stroke-linejoin", "round");
+        trackSvg.appendChild(casing);
+
+        const core = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        core.setAttribute("points", pts);
+        core.setAttribute("fill", "none");
+        core.setAttribute("stroke", PALETTE[color]);
+        core.setAttribute("stroke-width", "28");
+        core.setAttribute("stroke-linecap", "round");
+        core.setAttribute("stroke-linejoin", "round");
+        trackSvg.appendChild(core);
+      }
+    }
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const node = document.getElementById(`node-${r}-${c}`);
+        if (node) {
+          node.classList.toggle("done", isPathComplete(endpoints[key(r, c)]));
+        }
+      }
+    }
+
+    Object.keys(endpoints).forEach(k => covered.add(k));
+    const pct = Math.round((covered.size / (size * size)) * 100);
+
+    connStat.textContent = `${linked}/${total}`;
+    fillStat.textContent = `${pct}%`;
+    moveStat.textContent = moves;
+  }
+
+  function evaluate() {
+    const allLinked = Object.keys(paths).every(c => isPathComplete(c));
+    const covered = new Set();
+    Object.values(paths).forEach(p => p.forEach(([r, c]) => covered.add(key(r, c))));
+
+    if (allLinked && covered.size === size * size) {
+      solved = true;
+      statusLine.innerHTML = `<span>Puzzle complete in ${moves} moves.</span><span class="tag">Solved</span>`;
+    } else if (allLinked) {
+      statusLine.innerHTML = `<span>Nodes linked — fill remaining tiles.</span><span class="tag warn">Incomplete</span>`;
+    } else {
+      statusLine.innerHTML = "";
+    }
+  }
+
+  levelSelect.addEventListener("change", e => initLevel(parseInt(e.target.value, 10)));
+  document.getElementById("hintBtn").addEventListener("click", applyHint);
+  document.getElementById("resetBtn").addEventListener("click", () => initLevel(levelIdx));
+  document.getElementById("nextBtn").addEventListener("click", () => {
+    initLevel((levelIdx + 1) % LEVELS.length);
+  });
+
+  initLevel(0);
+})();
+</script>
+</body>
+</html>
